@@ -86,4 +86,55 @@ final class KeyBindingsTests: XCTestCase {
         XCTAssertEqual(bindings.claudeModels, KeyBindings.defaultClaudeModels,
                        "a codex-only config leaves the claude side alone")
     }
+
+    // MARK: - Chords
+
+    /// Unlike the text macros there is nothing sensible to default to: a chord
+    /// presses keys in a live pane, so guessing one would act on its own.
+    func testChordsAreEmptyUntilConfigured() {
+        XCTAssertNil(KeyBindings().chord(for: 12))
+        XCTAssertNil(parse(#"{"keys": {"9": "Ship it"}}"#).chord(for: 9))
+    }
+
+    func testASingleStringIsAOneKeyChord() {
+        XCTAssertEqual(parse(#"{"chords": {"12": "enter"}}"#).chord(for: 12), ["enter"])
+    }
+
+    /// An array is a sequence pressed in order, which is how a chord can do
+    /// something a single key cannot — clear the line, then submit it.
+    func testAnArrayIsASequence() {
+        let bindings = parse(#"{"chords": {"9": ["ctrl+a", "enter"]}}"#)
+        XCTAssertEqual(bindings.chord(for: 9), ["ctrl+a", "enter"])
+    }
+
+    /// The text defaults are inherited rather than chosen, so an explicitly
+    /// configured chord should not have to unbind them first.
+    func testChordOutranksATextMacroOnTheSameKey() {
+        let bindings = parse(#"{"chords": {"12": "enter"}}"#)
+        XCTAssertEqual(bindings.chord(for: 12), ["enter"])
+        XCTAssertEqual(bindings.text(for: 12), "Run but pull",
+                       "the text is still there; precedence is the caller's job")
+    }
+
+    /// "10+11" means the wide key as one, exactly as it does for text.
+    func testWideKeyChordBindsBothHalves() {
+        let bindings = parse(#"{"chords": {"10+11": "esc"}}"#)
+        XCTAssertEqual(bindings.chord(for: 10), ["esc"])
+        XCTAssertEqual(bindings.chord(for: 11), ["esc"])
+    }
+
+    func testEmptyChordUnbinds() {
+        XCTAssertNil(parse(#"{"chords": {"12": ""}}"#).chord(for: 12))
+        XCTAssertNil(parse(#"{"chords": {"12": []}}"#).chord(for: 12))
+        XCTAssertNil(parse(#"{"chords": {"12": ["", ""]}}"#).chord(for: 12))
+    }
+
+    /// A wrong shape is skipped rather than crashing or half-applying — the
+    /// same contract the rest of the file has.
+    func testMalformedChordsAreIgnored() {
+        XCTAssertNil(parse(#"{"chords": {"12": 5}}"#).chord(for: 12))
+        XCTAssertEqual(parse(#"{"chords": "nope"}"#), KeyBindings())
+        XCTAssertEqual(parse(#"{"chords": {"12": "enter", "nonsense": "esc"}}"#).chord(for: 12),
+                       ["enter"], "an unparseable key name drops that entry alone")
+    }
 }

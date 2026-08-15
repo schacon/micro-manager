@@ -1,6 +1,6 @@
 import Foundation
 
-/// User-configurable text macros for the spare keys.
+/// User-configurable text macros and key chords for the spare keys.
 ///
 /// Read from `$XDG_CONFIG_HOME/micromanager/config.json`
 /// (`~/.config/micromanager/config.json` by default):
@@ -11,6 +11,7 @@ import Foundation
 ///         "12": "Run but pull",
 ///         "10+11": "Summarise what you are working on"
 ///       },
+///       "chords": { "12": "enter", "9": ["ctrl+a", "enter"] },
 ///       "claude": { "models": ["fable", "opus"], "efforts": ["low", "high"] },
 ///       "codex":  { "models": ["gpt-5.6-sol", "gpt-5.6-codex"] }
 ///     }
@@ -20,9 +21,19 @@ import Foundation
 /// halves separately. Keys the file does not mention keep their defaults —
 /// 9 and 12 have the defaults below, the wide key defaults to the voice key.
 /// An empty string unbinds a key outright.
+///
+/// `"chords"` presses keys in the focused agent's pane instead of typing into
+/// it, which is what submits a prompt rather than composing one. A **chord
+/// outranks a text macro on the same key**: the text defaults below are
+/// inherited rather than chosen, so an explicitly configured chord should not
+/// have to fight them.
 public struct KeyBindings: Sendable, Equatable {
 
     public private(set) var texts: [Int: String]
+    /// Key chords pressed in the focused agent's pane, crossterm-style
+    /// ("enter", "ctrl+m", "f13"). Herdr owns the name vocabulary, so these
+    /// pass through untouched — a bad name fails there, not here.
+    public private(set) var chords: [Int: [String]]
     /// The models the joystick cycles through in Claude Code, in order.
     /// Overridable with a top-level `"claude": {"models": [...]}` object.
     public private(set) var claudeModels: [String]
@@ -44,11 +55,13 @@ public struct KeyBindings: Sendable, Equatable {
 
     public init(
         texts: [Int: String] = KeyBindings.defaults,
+        chords: [Int: [String]] = [:],
         claudeModels: [String] = KeyBindings.defaultClaudeModels,
         claudeEfforts: [String] = KeyBindings.defaultClaudeEfforts,
         codexModels: [String] = []
     ) {
         self.texts = texts
+        self.chords = chords
         self.claudeModels = claudeModels
         self.claudeEfforts = claudeEfforts
         self.codexModels = codexModels
@@ -58,6 +71,12 @@ public struct KeyBindings: Sendable, Equatable {
     public func text(for key: Int) -> String? {
         guard let text = texts[key], !text.isEmpty else { return nil }
         return text
+    }
+
+    /// The chord bound to a key, or nil when nothing is. Outranks `text(for:)`.
+    public func chord(for key: Int) -> [String]? {
+        guard let keys = chords[key], !keys.isEmpty else { return nil }
+        return keys
     }
 
     public static func configPath() -> String {
@@ -93,6 +112,32 @@ public struct KeyBindings: Sendable, Equatable {
             }
         }
 
+        // Chords have no defaults to inherit, so this starts empty. The unbind
+        // branch is kept anyway, so `""` behaves the same here as in `keys`.
+        var chords: [Int: [String]] = [:]
+        if let configured = json["chords"] as? [String: Any] {
+            for (name, value) in configured {
+                // A bare string is the common case; an array is a sequence
+                // pressed in order.
+                let names: [String]
+                if let single = value as? String {
+                    names = [single]
+                } else if let sequence = value as? [String] {
+                    names = sequence
+                } else {
+                    continue
+                }
+                let cleaned = names.filter { !$0.isEmpty }
+                for key in keyIDs(for: name) {
+                    if cleaned.isEmpty {
+                        chords.removeValue(forKey: key)
+                    } else {
+                        chords[key] = cleaned
+                    }
+                }
+            }
+        }
+
         let claude = json["claude"] as? [String: Any]
         let models = (claude?["models"] as? [String])?.filter { !$0.isEmpty }
         let efforts = (claude?["efforts"] as? [String])?.filter { !$0.isEmpty }
@@ -100,6 +145,7 @@ public struct KeyBindings: Sendable, Equatable {
         let codexModels = (codex?["models"] as? [String])?.filter { !$0.isEmpty }
         return KeyBindings(
             texts: texts,
+            chords: chords,
             claudeModels: models?.isEmpty == false ? models! : defaultClaudeModels,
             claudeEfforts: efforts?.isEmpty == false ? efforts! : defaultClaudeEfforts,
             codexModels: codexModels ?? []

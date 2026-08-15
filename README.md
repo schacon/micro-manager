@@ -150,6 +150,7 @@ the dial and joystick offer, drop a `config.json` into
     "12":    "Run but pull",
     "10+11": "Summarise what you are working on"
   },
+  "chords": { "12": "enter" },
   "claude": { "models": ["fable", "opus"], "efforts": ["low", "high"] },
   "codex":  { "models": ["gpt-5.6-sol", "gpt-5.6-codex"] }
 }
@@ -160,6 +161,13 @@ still read it and press enter. `"10+11"` addresses the wide key as one; `"10"`
 and `"11"` address its halves. Keys the file does not mention keep their
 defaults, and an empty string unbinds a key outright. Binding the wide key to
 text replaces its right-command tap.
+
+`"chords"` presses keys in the focused agent's pane instead of typing into it,
+using Herdr's crossterm-style names — `"enter"`, `"esc"`, `"ctrl+alt+u"` — and an
+array is a sequence pressed in order. A chord outranks a text macro on the same
+key, which is how `{"chords": {"12": "enter"}}` turns the bottom-right key into
+submit without unbinding its default. The macro and wide keys take chords; the
+rest keep their own jobs.
 
 `codex.models` is your copy of what Codex's own `/model` menu offers, in its
 order — the joystick steers that menu rather than owning it, so there is nothing
