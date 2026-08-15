@@ -333,9 +333,10 @@ public final class BridgeController: ObservableObject {
 
         let state = StatusMapper.aggregate(fetched, config)
         // Macro and voice keys share ids, so the binding decides each key's
-        // light: configured text wins, the wide key falls back to voice.
+        // light, in the same precedence `handleKeyPress` uses: a configured
+        // chord or text wins, the wide key falls back to voice.
         let flexKeys = (Pad.macroKeyIDs + Pad.voiceKeyIDs).map { key -> OAI.Thread in
-            if keyBindings.text(for: key) != nil {
+            if keyBindings.chord(for: key) != nil || keyBindings.text(for: key) != nil {
                 return StatusMapper.macroThread(id: key, config)
             }
             if Pad.voiceKeyIDs.contains(key) {
@@ -420,9 +421,13 @@ public final class BridgeController: ObservableObject {
         } else if index == Pad.landKeyID {
             onLandKey?()
         } else if Pad.macroKeyIDs.contains(index) || Pad.voiceKeyIDs.contains(index) {
-            // A configured text macro wins over the key's built-in role, which
-            // is how the config file may repurpose the wide voice key.
-            if let text = keyBindings.text(for: index) {
+            // A configured binding wins over the key's built-in role, which is
+            // how the config file may repurpose the wide voice key. A chord
+            // outranks a text macro: the text defaults are inherited rather
+            // than chosen, so an explicit chord should not have to fight them.
+            if let keys = keyBindings.chord(for: index) {
+                Task { await sendChord(keys) }
+            } else if let text = keyBindings.text(for: index) {
                 Task { await injectPrompt(text) }
             } else if Pad.voiceKeyIDs.contains(index) {
                 onVoiceKey?()
@@ -447,6 +452,24 @@ public final class BridgeController: ObservableObject {
                 return
             }
             try await HerdrClient.sendText(paneID: pane, text: text)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    /// Presses a key chord in the focused agent's pane — the other half of
+    /// dictation, where `injectPrompt` deliberately leaves the text unsubmitted.
+    /// The names are Herdr's to interpret, so a typo surfaces as an error from
+    /// there rather than being caught when the config is read.
+    public func sendChord(_ keys: [String]) async {
+        do {
+            guard let agent = try await HerdrClient.focusedAgent(),
+                  let pane = agent.paneID
+            else {
+                lastError = "Nothing has focus in Herdr right now."
+                return
+            }
+            try await HerdrClient.sendKeys(paneID: pane, keys: keys)
         } catch {
             lastError = error.localizedDescription
         }
